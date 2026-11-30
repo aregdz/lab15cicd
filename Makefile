@@ -54,7 +54,7 @@ verify: all
 	@echo "=== Segment sizes ==="
 	$(SIZE) build/firmware.elf
 	@echo "=== Artifacts ==="
-	ls -lh build/firmware.{elf,bin,hex,map,lst}
+	ls -lh build/firmware.elf build/firmware.bin build/firmware.hex build/firmware.map build/firmware.lst
 
 clean:
 	rm -rf build
