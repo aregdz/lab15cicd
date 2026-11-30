@@ -1,0 +1,85 @@
+name: Lab 15 - ARM Embedded Firmware CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout firmware project
+        uses: actions/checkout@v4
+      - name: Run three C unit tests on host
+        run: make test
+
+  cross-compile:
+    name: Cross-compile ARM Cortex-M3 firmware
+    runs-on: ubuntu-24.04
+    needs: host-tests
+    steps:
+      - name: Checkout firmware project
+        uses: actions/checkout@v4
+      - name: Install ARM GCC toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi make file
+          arm-none-eabi-gcc --version | head -1
+          echo "TOOLCHAIN PASS: arm-none-eabi-gcc installed"
+      - name: Cross-compile firmware to ELF, BIN, HEX and MAP
+        run: |
+          make clean
+          make all
+          echo "CROSS BUILD PASS: ARM Cortex-M3 outputs created"
+      - name: Verify architecture and firmware size
+        run: |
+          make verify
+          python3 scripts/verify_firmware.py
+          echo "ARCHITECTURE PASS: ARM Cortex-M3; vectors verified; size within 64 KiB"
+      - name: Create version metadata and checksums
+        shell: bash
+        run: |
+          printf 'Project: STM32F103C8 Blue Pill\n' > build/version.txt
+          printf 'Target: ARM Cortex-M3 (bare metal)\n' >> build/version.txt
+          printf 'Commit: %s\n' "$GITHUB_SHA" >> build/version.txt
+          printf 'Build time UTC: %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> build/version.txt
+          (cd build && sha256sum firmware.elf firmware.bin firmware.hex firmware.map > SHA256SUMS)
+          echo "CHECKSUMS PASS: SHA256SUMS and version.txt created"
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: stm32f103c8-firmware
+          path: |
+            build/firmware.elf
+            build/firmware.bin
+            build/firmware.hex
+            build/firmware.map
+            build/firmware.lst
+            build/version.txt
+            build/SHA256SUMS
+          retention-days: 7
+          if-no-files-found: error
+
+  artifact-check:
+    name: Validate downloaded build artifact
+    runs-on: ubuntu-24.04
+    needs: cross-compile
+    steps:
+      - name: Download compiled firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: stm32f103c8-firmware
+          path: firmware-output/
+      - name: Verify artifact integrity
+        run: |
+          cd firmware-output
+          sha256sum --check SHA256SUMS
+          file firmware.elf firmware.bin firmware.hex
+          cat version.txt
+          echo "ARTIFACT CHECK PASS: ELF/BIN/HEX/MAP checksums verified"
